@@ -11,6 +11,7 @@
 # v 1.2 applied v1.3 Template, code designs, Powershell 7 ready, au2mator 4.0
 # v 2.0 Migrated to Code Template V 2.0 (au2mator Hook, a2m_ variables, KeyVault/Stored/Other authentication,
 #       multi language mails via Graph API or SMTP, multi language end user texts, log levels)
+# v 2.1 Bugfixes: user name read before the move, Move-ADObject with -ErrorAction Stop, no AD lookup inside the catch block
 #
 # Init Release: 03.02.2020
 # Last Update: 07.12.2026
@@ -1024,10 +1025,12 @@ Write-au2matorLog -Type DEBUG -Text "TargetUserLanguage: $TargetUser_Language"
 Write-au2matorLog -Type INFO -Text "Try to move User in OU"
 
 try {
-    Move-ADObject -Identity $c_User -TargetPath $c_OU
+    # Fix v2.1: read the name BEFORE the move, after the move the DN in $c_User points to the old location
+    $UserName = (Get-ADUser -Identity $c_User -ErrorAction Stop).Name
+    Move-ADObject -Identity $c_User -TargetPath $c_OU -ErrorAction Stop # Fix v2.1: -ErrorAction Stop so errors reach the catch block
     Write-au2matorLog -Type INFO -Text "User moved"
 
-    $Placeholders = @{ User = $((Get-ADUser -identity $c_User).Name) }
+    $Placeholders = @{ User = $UserName }
     $a2m_au2matorReturn = Get-EndUserText -Language $TargetUser_Language -Key "Moved" -Type au2matorReturn -Placeholders $Placeholders
     $a2m_AdditionalHTML = Get-EndUserText -Language $TargetUser_Language -Key "Moved" -Type AdditionalHTML -Placeholders $Placeholders
     $a2m_Status = "COMPLETED"
@@ -1037,7 +1040,8 @@ catch {
     Write-au2matorLog -Type ERROR -Text "failed to move User"
     Write-au2matorLog -Type ERROR -Text "$($_.Exception.Message)"
 
-    $Placeholders = @{ User = $((Get-ADUser -identity $c_User).Name); Error = $_.Exception.Message }
+    # Fix v2.1: no AD lookup inside the catch block (could throw again), use the name read before the move or the input value
+    $Placeholders = @{ User = $(if ($UserName) { $UserName } else { $c_User }); Error = $_.Exception.Message }
     $a2m_au2matorReturn = Get-EndUserText -Language $TargetUser_Language -Key "Failed" -Type au2matorReturn -Placeholders $Placeholders
     $a2m_AdditionalHTML = Get-EndUserText -Language $TargetUser_Language -Key "Failed" -Type AdditionalHTML -Placeholders $Placeholders
     $a2m_Status = "ERROR"
